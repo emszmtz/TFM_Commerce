@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Datos y artefactos (reproducibles desde scripts)
+data/raw/*
+data/interim/*
+data/processed/*
+!data/**/.gitkeep
+artifacts/
+reports/figures/*
+reports/results/*
+!reports/**/.gitkeep
+
+# SO / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Credenciales
+.env
+*.key
+
+# LaTeX (auxiliares; se conservan .tex y .pdf)
+*.aux
+*.toc
+*.out
+*.lof
+*.lot
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+docs/**/*.log
+
+# Slides (node; se conservan build_slides.js, .pptx y .pdf)
+docs/slides/node_modules/
+docs/slides/slide-*.jpg

@@ -1,0 +1,161 @@
+# =====================================================================
+# Configuracion central del proyecto TFM
+# "Modelos de grafos temporales para la deteccion de anomalias y el
+#  riesgo de disrupcion en cadenas de suministro globales"
+#
+# Un unico fichero gobierna datos, simulador, grafo, modelos, entreno,
+# anomalias y analisis de riesgo -> reproducibilidad total.
+# =====================================================================
+
+seed: 42
+project_name: tgflow
+
+# ---------------------------------------------------------------------
+# DATOS: universo de paises y sectores + fuentes reales y calibracion
+# ---------------------------------------------------------------------
+data:
+  start: "2015-01"          # primer mes (snapshot mensual del grafo)
+  end: "2024-12"            # ultimo mes
+  freq: "MS"                # month-start
+
+  # ~37 economias que concentran la mayor parte del comercio mundial
+  countries: [
+    USA, CAN, MEX, BRA, CHL, ARG,
+    DEU, FRA, ITA, ESP, NLD, BEL, GBR, IRL, CHE, SWE, POL, TUR, RUS,
+    CHN, JPN, KOR, TWN, IND, SGP, VNM, THA, MYS, IDN, AUS,
+    SAU, ARE, QAT, IRN, EGY, ZAF, NGA
+  ]
+
+  # Sectores agregados. 'hs' = capitulos HS para el cliente real de Comtrade.
+  # 'share' = cuota objetivo del comercio mundial (calibra el fallback gravitatorio).
+  # 'substitutability' = facilidad de cambiar de proveedor (0=rigido, 1=fungible) -> riesgo.
+  sectors:
+    agri_food:           { hs: ["01-24"],     share: 0.090, substitutability: 0.70 }
+    energy_fuels:        { hs: ["27"],        share: 0.150, substitutability: 0.45 }
+    chemicals:           { hs: ["28-29","31-38"], share: 0.090, substitutability: 0.50 }
+    pharma:              { hs: ["30"],        share: 0.050, substitutability: 0.25 }
+    textiles_apparel:    { hs: ["50-63"],     share: 0.060, substitutability: 0.75 }
+    base_metals:         { hs: ["72-83"],     share: 0.090, substitutability: 0.55 }
+    machinery:           { hs: ["84"],        share: 0.140, substitutability: 0.40 }
+    electronics_semicon: { hs: ["85"],        share: 0.150, substitutability: 0.20 }
+    automotive:          { hs: ["87"],        share: 0.110, substitutability: 0.30 }
+    other_manuf:         { hs: ["39-49","64-71","90-97"], share: 0.070, substitutability: 0.60 }
+
+  # Cliente real UN Comtrade (free tier requiere subscription-key en variable de entorno)
+  comtrade:
+    enabled: true
+    base_url: "https://comtradeapi.un.org/data/v1/get"
+    subscription_key_env: COMTRADE_KEY
+    timeout: 30
+    max_retries: 3
+
+  # Datos macro reales del Banco Mundial (sin clave) -> calibra el modelo gravitatorio
+  worldbank:
+    enabled: true
+    base_url: "https://api.worldbank.org/v2"
+    indicators:
+      gdp_usd: "NY.GDP.MKTP.CD"
+      population: "SP.POP.TOTL"
+    timeout: 30
+
+  # Fallback gravitatorio (flujo_ij ~ GDP_i^a * GDP_j^b / dist_ij^g) calibrado con macro real
+  gravity:
+    gdp_exp_origin: 0.90
+    gdp_exp_dest: 0.75
+    distance_decay: 0.90
+    base_growth: 0.025        # tendencia anual media
+    seasonality_amp: 0.10     # estacionalidad mensual
+    noise_sigma: 0.12         # ruido lognormal idiosincratico
+
+# ---------------------------------------------------------------------
+# SIMULADOR AIS / MARITIMO: transitos por chokepoint + shocks etiquetados
+# ---------------------------------------------------------------------
+sim:
+  freq: "W"                   # transitos semanales por chokepoint
+  transit_per_usd: 2.0e-11    # vessels-equivalentes por USD de comercio en una ruta
+  base_noise: 0.07            # ruido relativo del trafico base
+  congestion_beta: 1.6        # no linealidad de la congestion (tiempo de transito)
+  reroute_fraction: 0.85      # fraccion del trafico bloqueado que se redirige (p.ej. Cabo)
+
+  # Eventos de disrupcion reales -> ground-truth de anomalias maritimas
+  # capacity_mult: capacidad residual del chokepoint durante el evento (1=normal)
+  shocks:
+    - { name: ever_given_suez,   chokepoint: "Suez Canal",     start: "2021-03-23", end: "2021-04-12", capacity_mult: 0.05, severity: extreme }
+    - { name: covid_port_china,  chokepoint: "Strait of Malacca", start: "2020-02-01", end: "2020-05-15", capacity_mult: 0.55, severity: high }
+    - { name: panama_congestion_21, chokepoint: "Panama Canal", start: "2021-09-01", end: "2022-02-28", capacity_mult: 0.70, severity: moderate }
+    - { name: panama_drought,    chokepoint: "Panama Canal",   start: "2023-08-01", end: "2024-02-29", capacity_mult: 0.50, severity: high }
+    - { name: red_sea_crisis,    chokepoint: "Bab-el-Mandeb",  start: "2023-12-15", end: "2024-12-31", capacity_mult: 0.30, severity: extreme }
+    - { name: hormuz_tension,    chokepoint: "Strait of Hormuz", start: "2019-06-13", end: "2019-09-30", capacity_mult: 0.80, severity: moderate }
+    - { name: bosphorus_grain,   chokepoint: "Bosphorus",      start: "2022-03-01", end: "2022-07-31", capacity_mult: 0.65, severity: high }
+
+# ---------------------------------------------------------------------
+# CONSTRUCCION DEL GRAFO TEMPORAL Y VENTANAS DE APRENDIZAJE
+# ---------------------------------------------------------------------
+graph:
+  edge_threshold_usd: 1.0e7   # poda aristas de comercio insignificante
+  log_transform: true         # log1p sobre valores de comercio
+  standardize: true           # z-score por nodo/feature (estadisticos del train)
+  window: 12                  # meses de entrada (contexto temporal)
+  horizon: 1                  # horizonte de prediccion (meses)
+  # features por nodo: exportaciones e importaciones por sector + estres maritimo
+  use_maritime_stress: true
+
+# ---------------------------------------------------------------------
+# MODELO (Temporal GNN) Y BASELINES
+# ---------------------------------------------------------------------
+model:
+  name: tgcn                  # tgcn | gconvgru | static_gcn | gru | mlp | persistence
+  hidden_dim: 64
+  gnn_layers: 2
+  gnn_k: 2                    # saltos de propagacion por capa (Chebyshev-like)
+  dropout: 0.2
+  rnn_type: gru               # gru | lstm  (parte temporal del TGCN)
+  # prediccion de INCREMENTOS: el modelo predice y[t]-y[t-1] y se suma al ultimo
+  # valor. El comercio en log es muy persistente -> predecir el nivel es trivial;
+  # predecir el cambio (estacionalidad + disrupciones) es la tarea informativa.
+  delta: true
+
+# ---------------------------------------------------------------------
+# ENTRENAMIENTO
+# ---------------------------------------------------------------------
+train:
+  epochs: 80
+  lr: 0.005
+  weight_decay: 1.0e-4
+  grad_clip: 5.0
+  batch_size: 16
+  early_stopping_patience: 15
+  val_frac: 0.15              # particion temporal (sin fuga de futuro)
+  test_frac: 0.15
+  device: auto                # auto -> mps/cuda/cpu
+  num_workers: 0
+
+# ---------------------------------------------------------------------
+# DETECCION DE ANOMALIAS (residuo de prediccion + z robusto)
+# ---------------------------------------------------------------------
+anomaly:
+  method: forecast_residual   # forecast_residual | robust_z | hybrid
+  robust_z_window: 12         # ventana de la mediana movil para z robusto
+  threshold_quantile: 0.975   # umbral por cuantil del score
+  min_event_len: 1
+
+# ---------------------------------------------------------------------
+# ANALISIS DE RIESGO (grafo + simulacion de cascada)
+# ---------------------------------------------------------------------
+risk:
+  cascade_steps: 6            # iteraciones de propagacion de la disrupcion
+  cascade_damping: 0.65       # amortiguacion por salto
+  hhi_warn: 0.25              # umbral de concentracion (Herfindahl) para alerta
+  topk_report: 15
+
+# ---------------------------------------------------------------------
+# RUTAS DE SALIDA (relativas a la raiz del proyecto)
+# ---------------------------------------------------------------------
+paths:
+  data_raw: data/raw
+  data_interim: data/interim
+  data_processed: data/processed
+  reports: reports
+  figures: reports/figures
+  results: reports/results
+  checkpoints: artifacts/checkpoints

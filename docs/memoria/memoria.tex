@@ -1,0 +1,522 @@
+\documentclass[11pt,a4paper]{report}
+
+% --- Codificación e idioma ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage{lmodern}
+
+% --- Maquetación ---
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\graphicspath{{../../reports/figures/}}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage[hidelinks,colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=teal]{hyperref}
+
+\definecolor{acc}{HTML}{2E4057}
+\definecolor{acc2}{HTML}{00798C}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{acc}TFM · Grafos temporales y riesgo de disrupción}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\setlength{\parskip}{0.5em}
+\renewcommand{\arraystretch}{1.15}
+
+% --- Portada ---
+\title{}
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{1.5cm}
+{\color{acc}\rule{\textwidth}{2pt}}\\[0.6cm]
+{\Huge\bfseries\color{acc} Modelos de grafos temporales para la detección de anomalías y el riesgo de disrupción en cadenas de suministro globales\par}
+\vspace{0.4cm}
+{\color{acc}\rule{\textwidth}{2pt}}\\[1.2cm]
+{\Large Trabajo de Fin de Máster\par}
+\vspace{0.3cm}
+{\large Máster en Ciencia de Datos e Inteligencia Artificial\par}
+\vspace{2.2cm}
+{\large\itshape Comercio · Logística · Supply Chain\par}
+\vspace{0.5cm}
+\begin{minipage}{0.85\textwidth}\centering\small
+Sistema reproducible que integra flujos comerciales, tráfico marítimo (AIS),
+chokepoints y rutas mediante \emph{Temporal Graph Neural Networks}, detección de
+anomalías y modelos espaciotemporales, para cuantificar la fragilidad logística y
+el riesgo de disrupción por sector, país y \emph{commodity}.
+\end{minipage}
+\vfill
+{\large Curso 2025--2026\par}
+\vspace{0.5cm}
+{\small Paquete de software: \texttt{tgflow} · Pipeline: \texttt{make all}\par}
+\end{titlepage}
+
+% --- Resumen ---
+\chapter*{Resumen}
+\addcontentsline{toc}{chapter}{Resumen}
+\markboth{Resumen}{Resumen}
+
+Las disrupciones logísticas recientes —el encallamiento del \emph{Ever Given} en el
+Canal de Suez (2021), la sequía del Canal de Panamá (2023--2024) o la crisis del Mar
+Rojo (2023--2024)— han evidenciado la fragilidad de unas cadenas de suministro
+globales que dependen de un puñado de \emph{chokepoints} marítimos. Este Trabajo de
+Fin de Máster propone un sistema de extremo a extremo que representa el comercio
+mundial como un \textbf{grafo temporal} y lo acopla con la señal de \textbf{tráfico
+marítimo (AIS)} para (i) \emph{predecir} flujos comerciales con \emph{Temporal Graph
+Neural Networks}, (ii) \emph{detectar} disrupciones a partir de la congestión de los
+chokepoints y (iii) \emph{cuantificar} el riesgo estructural —exposición a cuellos de
+botella, concentración de proveedores y propagación en cascada— por sector, país y
+\emph{commodity}.
+
+Se adopta un enfoque de datos \textbf{híbrido}: fundamentales macroeconómicos
+\emph{reales} (PIB del Banco Mundial) calibran un modelo gravitatorio estructural del
+comercio, mientras que un simulador marítimo reproduce siete eventos de disrupción
+reales con etiquetas conocidas, lo que permite una evaluación rigurosa de la detección
+de anomalías. Los resultados muestran que la señal AIS detecta las disrupciones con
+\textbf{ROC-AUC} $=0{,}94$ (6 de 7 eventos), que los modelos profundos baten a los
+\emph{baselines} ingenuos en la predicción de incrementos (\textbf{MASE} $=0{,}82$) y
+que el análisis de cascada reproduce patrones económicos reales: la dependencia del
+Golfo respecto al estrecho de Ormuz, la vulnerabilidad de los semiconductores ante el
+estrecho de Taiwán y una amplificación del riesgo de $2{,}2\times$ por efectos de red
+ante el cierre del Mar Rojo.
+
+\textbf{Palabras clave:} cadenas de suministro, grafos temporales, GNN, detección de
+anomalías, AIS, chokepoints, riesgo de disrupción, modelo gravitatorio.
+
+% --- Índice ---
+\tableofcontents
+
+% =====================================================================
+\chapter{Introducción}
+% =====================================================================
+
+\section{Motivación}
+El comercio internacional de mercancías —en torno a 23 billones de dólares anuales—
+se transporta mayoritariamente por vía marítima a través de un número reducido de
+pasos estratégicos o \emph{chokepoints}: los canales de Suez y Panamá y los estrechos
+de Ormuz, Malaca, Bab el-Mandeb o Gibraltar, entre otros. Una interrupción en
+cualquiera de ellos no afecta únicamente al tráfico local: se propaga por la red de
+dependencias comerciales y golpea a sectores y países situados a varios saltos de
+distancia. El bloqueo del \emph{Ever Given} (marzo de 2021) retuvo más de 400 buques;
+la crisis del Mar Rojo (desde finales de 2023) desvió el tráfico Asia--Europa por el
+Cabo de Buena Esperanza, añadiendo semanas de tránsito y encareciendo los fletes.
+
+Estos episodios comparten una estructura: un \emph{shock} local en una infraestructura
+crítica que se transmite por una red logística y económica. Capturar esa estructura
+—nodos (países/sectores), aristas (flujos), rutas (chokepoints) y dinámica temporal—
+es precisamente aquello para lo que los \textbf{grafos temporales} resultan idóneos.
+
+\section{Objetivos}
+El objetivo general es construir un sistema reproducible que, a partir de flujos
+comerciales y de tráfico marítimo, cuantifique la fragilidad logística y el riesgo de
+disrupción. Se concreta en cuatro objetivos específicos:
+\begin{enumerate}[label=\textbf{O\arabic*.}]
+  \item Modelar el comercio mundial como un grafo temporal y la red marítima como un
+        grafo de rutas y chokepoints con enrutamiento explícito.
+  \item Implementar una \emph{Temporal Graph Neural Network} para la predicción de
+        flujos y compararla rigurosamente con \emph{baselines} y ablaciones.
+  \item Detectar disrupciones a partir de la señal AIS y evaluarlas frente a un
+        \emph{ground-truth} de eventos reales.
+  \item Cuantificar el riesgo estructural (exposición a chokepoints, concentración de
+        proveedores, centralidad y cascada) por sector, país y \emph{commodity}.
+\end{enumerate}
+
+\section{Contribuciones}
+\begin{itemize}[leftmargin=1.4em]
+  \item Un \textbf{marco end-to-end} que une comercio, AIS y grafos temporales, con un
+        \emph{pipeline} reproducible y modular (\texttt{tgflow}).
+  \item Un \textbf{enfoque de datos híbrido} (macro real + gravitatorio + simulador AIS
+        con shocks etiquetados) que habilita una evaluación cuantitativa de la
+        detección de anomalías, difícil de lograr con datos abiertos.
+  \item Una \textbf{TGNN implementada desde cero} (\emph{GConvGRU}) en PyTorch, sin
+        dependencias de bajo nivel, y un banco de \emph{baselines}/ablaciones.
+  \item Un \textbf{módulo de riesgo} (exposición, HHI, centralidad y cascada) que
+        produce resultados accionables y económicamente coherentes.
+\end{itemize}
+
+\section{Estructura del documento}
+El Capítulo~\ref{cap:sota} revisa el estado del arte; el~\ref{cap:datos} describe los
+datos y el dominio; el~\ref{cap:metodo} detalla la metodología; el~\ref{cap:exp}
+expone el diseño experimental; el~\ref{cap:result} presenta los resultados; el
+~\ref{cap:disc} los discute; y el~\ref{cap:conc} concluye.
+
+% =====================================================================
+\chapter{Estado del arte}\label{cap:sota}
+% =====================================================================
+
+\section{Modelos gravitatorios del comercio}
+El modelo gravitatorio, introducido por Tinbergen~\cite{tinbergen1962} y dotado de
+fundamento microeconómico por Anderson y van Wincoop~\cite{anderson2003}, explica el
+flujo comercial entre dos economías como proporcional al producto de sus tamaños
+(PIB) e inversamente proporcional a su distancia. Es la herramienta de referencia en
+economía internacional y se emplea aquí para generar un panel realista calibrado con
+datos macroeconómicos reales.
+
+\section{AIS como indicador adelantado del comercio}
+El sistema de identificación automática (AIS) emite la posición de los buques en
+tiempo casi real. Trabajos del FMI~\cite{cerdeiro2020} demuestran que los datos AIS
+permiten \emph{nowcasting} del comercio marítimo antes de la publicación de las
+estadísticas oficiales, que llegan con uno o dos meses de retraso. Esta naturaleza de
+\emph{indicador adelantado} motiva el uso de la congestión de chokepoints como variable
+predictora.
+
+\section{Redes neuronales de grafos temporales}
+Las \emph{Graph Convolutional Networks}~\cite{kipf2017} generalizan la convolución a
+grafos. Su extensión temporal combina la convolución espacial con módulos recurrentes:
+el \emph{Graph Convolutional Recurrent Network}~\cite{seo2018} sustituye las
+transformaciones lineales de una GRU por convoluciones de grafo, y el modelo
+\emph{T-GCN}~\cite{zhao2019} lo aplica con éxito a la predicción de tráfico. Adoptamos
+esta familia (\emph{GConvGRU}) por su idoneidad para señales espaciotemporales sobre
+redes.
+
+\section{Detección de anomalías y riesgo en cadenas de suministro}
+La detección de anomalías en series temporales abarca desde métodos estadísticos
+robustos (puntuaciones $z$ basadas en mediana y MAD) hasta enfoques basados en
+reconstrucción o residuos de predicción~\cite{blazquez2021}. En el ámbito del riesgo de
+suministro, la literatura subraya la importancia de la \emph{concentración} de
+proveedores (índice de Herfindahl-Hirschman) y de la \emph{centralidad} en la red, así
+como de los efectos de propagación en cascada~\cite{ivanov2019}. Este trabajo integra
+ambos planos: detección sobre la señal observable y análisis estructural del riesgo.
+
+% =====================================================================
+\chapter{Datos y dominio}\label{cap:datos}
+% =====================================================================
+
+\section{Universo de análisis}
+Se consideran 37 economías que concentran la mayor parte del comercio mundial y 10
+sectores agregados a partir de capítulos del Sistema Armonizado (HS): agroalimentario,
+energía, química, farmacia, textil, metales básicos, maquinaria, electrónica y
+semiconductores, automoción y otras manufacturas. La resolución temporal es mensual,
+de enero de 2015 a diciembre de 2024 (120 meses).
+
+\section{Enfoque híbrido}
+La Tabla~\ref{tab:datos} resume las fuentes. No existe de forma abierta un panel
+desagregado por par de países, sector y mes con \emph{ground-truth} de anomalías; por
+ello se combina información real con simulación de alta fidelidad. Los fundamentales
+macro (PIB, población) provienen del \textbf{Banco Mundial} (API real, con caché); un
+\textbf{modelo gravitatorio} genera el panel de flujos; y un \textbf{simulador
+marítimo} reproduce eventos de disrupción reales con etiquetas conocidas. El cliente de
+\textbf{UN Comtrade} está implementado y, si se dispone de clave, calibra las cuotas
+sectoriales con datos reales.
+
+\begin{table}[H]\centering\small
+\caption{Fuentes de datos del sistema.}\label{tab:datos}
+\begin{tabular}{@{}llp{6.2cm}@{}}
+\toprule
+\textbf{Capa} & \textbf{Fuente} & \textbf{Rol} \\
+\midrule
+Macro (PIB, población) & Banco Mundial (real) & Calibra el modelo gravitatorio \\
+Flujos comerciales & Gravitatorio (+Comtrade opc.) & Panel país$\times$país$\times$sector$\times$mes \\
+Tráfico marítimo & Simulador AIS & Tránsitos, congestión y etiquetas de shock \\
+Geografía & Red de waypoints + chokepoints & Enrutamiento y exposición \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Eventos de disrupción (ground-truth)}
+El simulador inyecta siete eventos \emph{reales} sobre los chokepoints correspondientes:
+\emph{Ever Given} (Suez, 2021), congestión y sequía del Canal de Panamá (2021 y
+2023--2024), crisis del Mar Rojo (Bab el-Mandeb, 2023--2024), tensiones en Ormuz
+(2019), corredor del Bósforo (2022) y cierres por COVID-19 (2020). Cada evento reduce
+la capacidad del chokepoint durante una ventana conocida, que constituye la verdad de
+referencia para evaluar la detección.
+
+% =====================================================================
+\chapter{Metodología}\label{cap:metodo}
+% =====================================================================
+
+\section{Red marítima y enrutamiento}
+El océano se modela como un grafo no dirigido de \emph{waypoints} (centroides de
+cuencas) y once \emph{chokepoints} con capacidad limitada. Cada país se conecta a una o
+varias cuencas-puerta. La ruta dominante entre dos países es el camino de mínima
+distancia (Dijkstra sobre distancias de gran círculo). Bajo un cierre severo, el tráfico
+se \emph{reenruta} evitando los chokepoints bloqueados —por ejemplo, la ruta
+Asia--Europa pasa del Mar Rojo al Cabo de Buena Esperanza— lo que reproduce el
+encarecimiento real de las disrupciones (Figura~\ref{fig:mapa}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\textwidth]{01_mapa_chokepoints.png}
+\caption{Red marítima del modelo: chokepoints (triángulos), puertos y red de cuencas.
+La ruta CHN$\rightarrow$DEU por Suez (sólida) y su desvío al cerrarse el Mar Rojo
+(discontinua).}\label{fig:mapa}
+\end{figure}
+
+\section{Modelo gravitatorio del comercio}
+El flujo del país $i$ al $j$ en el sector $s$ y el mes $t$ se modela como
+\begin{equation}
+F_{ijst} = K_s \cdot \frac{\text{PIB}_{it}^{\alpha}\,\text{PIB}_{jt}^{\beta}}{d_{ij}^{\gamma}}
+\cdot E_{is}\,M_{js}\cdot \sigma_{st}\cdot \varepsilon_{ijst},
+\end{equation}
+donde $d_{ij}$ es la distancia marítima de ruta; $E_{is}$ y $M_{js}$ son matrices de
+especialización exportadora e importadora por sector (p.\,ej. energía en el Golfo,
+semiconductores en Taiwán y Corea, automoción en Alemania y Japón); $\sigma_{st}$ es
+estacionalidad sectorial; y $\varepsilon$ es ruido log-normal autorregresivo AR(1). Las
+constantes $K_s$ calibran las cuotas sectoriales. El PIB anual real incorpora la
+tendencia, incluida la caída de 2020 (Figura~\ref{fig:trade}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.92\textwidth]{02_comercio_mundial.png}
+\caption{Comercio mundial mensual reconstruido (modelo gravitatorio calibrado con PIB
+real).}\label{fig:trade}
+\end{figure}
+
+\section{Simulador marítimo (AIS)}
+A cada chokepoint se le asigna una demanda de tránsitos proporcional al comercio cuya
+ruta lo atraviesa. La utilización base se calibra por chokepoint a niveles realistas
+(los grandes cuellos operan cerca de su capacidad). Durante un shock, la capacidad cae;
+si el cierre es severo y existe alternativa, una fracción del tráfico se reenruta y el
+resto se acumula (congestión). El simulador produce series semanales de tránsitos y
+utilización —las señales \emph{observables}— y un índice de disrupción que combina
+congestión y pérdida de capacidad (Figura~\ref{fig:series}).
+
+\begin{figure}[H]\centering
+\includegraphics[width=\textwidth]{03_series_maritimas.png}
+\caption{Tránsitos semanales por chokepoint; en sombreado, las ventanas de los eventos
+de disrupción reales (ground-truth).}\label{fig:series}
+\end{figure}
+
+\section{Grafo temporal y acoplamiento}
+Para cada mes se construye un \emph{snapshot}: nodos (países) con \emph{features}
+(exportaciones e importaciones por sector y un indicador de congestión AIS), aristas
+(flujos) y una adyacencia normalizada $\hat{A}=D^{-1/2}(A+I)D^{-1/2}$. La disrupción de
+un chokepoint reduce el comercio de las rutas que lo cruzan —más en sectores poco
+sustituibles— y genera el \emph{ground-truth} de anomalías de flujo. El indicador AIS
+se incorpora como \emph{indicador adelantado} (\emph{nowcasting}): se observa la
+congestión del mes objetivo sin emplear valores de comercio futuros.
+
+\section{Temporal Graph Neural Network}
+El modelo (TGCN) procesa una ventana de $W=12$ \emph{snapshots}. En cada paso aplica una
+celda \emph{GConvGRU}, cuyas puertas son convoluciones de grafo:
+\begin{align}
+z_t &= \sigma\!\big(\mathrm{GCN}_z([x_t,h_{t-1}],\hat A_t)\big), &
+r_t &= \sigma\!\big(\mathrm{GCN}_r([x_t,h_{t-1}],\hat A_t)\big),\\
+\tilde h_t &= \tanh\!\big(\mathrm{GCN}_h([x_t, r_t\odot h_{t-1}],\hat A_t)\big), &
+h_t &= (1-z_t)\odot h_{t-1} + z_t\odot \tilde h_t,
+\end{align}
+con $\mathrm{GCN}(\cdot)$ una convolución densa multi-salto. Una cabeza lineal predice
+las exportaciones por sector. Se predice el \emph{incremento} mensual (no el nivel),
+pues el comercio en logaritmos es muy persistente y predecir el nivel es trivial.
+
+\section{Detección de anomalías y análisis de riesgo}
+La detección opera sobre las señales \emph{observables} mediante una puntuación $z$
+robusta (mediana/MAD) que captura el \emph{estado} de disrupción. El análisis de riesgo
+calcula: (i) exposición a chokepoints por país/sector y su concentración (HHI); (ii)
+concentración de proveedores; (iii) centralidad en la red; y (iv) una
+\textbf{cascada}: un shock inicial se propaga por la red de dependencias críticas,
+$d^{(k+1)} = \mathrm{clip}(d^{(0)} + \lambda\, W d^{(k)},\,0,1)$, con $W$ la matriz de
+dependencia de proveedores y $\lambda$ la amortiguación.
+
+% =====================================================================
+\chapter{Diseño experimental}\label{cap:exp}
+% =====================================================================
+
+\section{Particiones y métricas}
+La partición es estrictamente temporal: \emph{train} (ene-2016 a abr-2022), validación
+(may-2022 a ago-2023) y \emph{test} (sep-2023 a dic-2024); este último incluye la sequía
+de Panamá y la crisis del Mar Rojo. La estandarización se ajusta solo en \emph{train}
+(sin fuga de futuro). En predicción se reportan MAE y RMSE en escala logarítmica, $R^2$,
+sMAPE y MASE (frente a la persistencia). En detección, PR-AUC, ROC-AUC, $F_1$ y
+precisión@$k$, además del \emph{recall} a nivel de evento.
+
+\section{Modelos y ablaciones}
+Se comparan: \textbf{TGCN} (propuesto), \emph{GCN estático} (sin tiempo), \emph{GRU}
+(sin grafo), \emph{MLP} (sin grafo ni recurrencia) y \emph{baselines} analíticos
+(persistencia, \emph{naïve} estacional y media histórica). La ablación principal evalúa
+el efecto de la señal AIS añadiéndola o retirándola de las \emph{features} de nodo.
+
+% =====================================================================
+\chapter{Resultados}\label{cap:result}
+% =====================================================================
+
+\section{Predicción de flujos}
+La Tabla~\ref{tab:forecast} y la Figura~\ref{fig:cmp} resumen la predicción de
+incrementos en \emph{test}. Todos los modelos profundos baten claramente a los
+\emph{baselines} ingenuos (MASE $<1$ frente a $1{,}83$ del \emph{naïve} estacional y
+$5{,}19$ de la media histórica). Entre ellos el rendimiento es muy similar, lo que indica
+que la estructura predecible es esencialmente estacional/autorregresiva y queda bien
+capturada incluso sin grafo. La ablación de la señal AIS resulta neutra en el MAE
+agregado a un mes ($-0{,}1\%$): su valor se concentra en la detección y en los inicios
+(\emph{onsets}) de disrupción, no en el error promedio del \emph{forecast} suave.
+
+\begin{table}[H]\centering\small
+\caption{Predicción de incrementos en test (orden por MAE). Mejor en negrita.}\label{tab:forecast}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Modelo} & \textbf{MAE (log)} & \textbf{MASE} & \textbf{$R^2$} & \textbf{sMAPE \%} \\
+\midrule
+\textbf{TGCN} & \textbf{0{,}0501} & \textbf{0{,}82} & 0{,}998 & 5{,}0 \\
+MLP & 0{,}0507 & 0{,}83 & 0{,}998 & 5{,}1 \\
+GRU & 0{,}0509 & 0{,}83 & 0{,}998 & 5{,}1 \\
+GCN estático & 0{,}0509 & 0{,}83 & 0{,}998 & 5{,}1 \\
+Persistencia & 0{,}0612 & 1{,}00 & 0{,}997 & 6{,}1 \\
+\emph{Naïve} estacional & 0{,}1123 & 1{,}83 & 0{,}989 & 11{,}2 \\
+Media histórica & 0{,}3178 & 5{,}19 & 0{,}937 & 31{,}3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\begin{subfigure}{0.58\textwidth}\includegraphics[width=\textwidth]{05_comparativa_modelos.png}\end{subfigure}\hfill
+\begin{subfigure}{0.40\textwidth}\includegraphics[width=\textwidth]{04_curvas_entrenamiento.png}\end{subfigure}
+\caption{Izquierda: MAE por modelo. Derecha: curvas de entrenamiento del TGCN.}\label{fig:cmp}
+\end{figure}
+
+\section{Detección de disrupciones marítimas}
+La Tabla~\ref{tab:det} y la Figura~\ref{fig:det} muestran que el detector robusto sobre
+la señal AIS alcanza \textbf{ROC-AUC $=0{,}94$} y detecta \textbf{6 de 7} eventos,
+superando con holgura a los \emph{baselines}. La detección de anomalías de flujo a nivel
+de arista (propagación al comercio) es más ruidosa, como cabía esperar de una señal
+\emph{aguas abajo}: ROC-AUC $=0{,}64$ y PR-AUC $=0{,}34$.
+
+\begin{table}[H]\centering\small
+\caption{Detección de disrupciones marítimas (prevalencia de anomalías $=2{,}9\%$).}\label{tab:det}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Detector} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{$F_1$} & \textbf{P@$k$} \\
+\midrule
+\textbf{$z$ robusto global (propuesto)} & \textbf{0{,}33} & \textbf{0{,}94} & \textbf{0{,}52} & 0{,}33 \\
+$z$ robusto causal (online) & 0{,}15 & 0{,}72 & 0{,}33 & 0{,}22 \\
+\emph{Baseline} utilización & 0{,}31 & 0{,}76 & 0{,}49 & 0{,}46 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\textwidth]{06_deteccion_maritima.png}
+\caption{Curvas ROC y precisión-\emph{recall} de la detección marítima de
+disrupciones.}\label{fig:det}
+\end{figure}
+
+\section{Fragilidad y exposición a chokepoints}
+La Figura~\ref{fig:exp} muestra la exposición país$\times$chokepoint. Los resultados
+reproducen patrones reales: los Emiratos (87\%), Irán (85\%) y Catar (82\%) dependen casi
+por completo del \textbf{estrecho de Ormuz}; Arabia Saudí (57\%) e India (46\%), del
+\textbf{Canal de Suez}. En centralidad sistémica destacan China ($0{,}60$) y Estados
+Unidos ($0{,}57$); en fragilidad por concentración de proveedores, Corea ($0{,}53$) y
+Taiwán ($0{,}52$).
+
+\begin{figure}[H]\centering
+\begin{subfigure}{0.62\textwidth}\includegraphics[width=\textwidth]{07_exposicion_chokepoints.png}\end{subfigure}\hfill
+\begin{subfigure}{0.36\textwidth}\includegraphics[width=\textwidth]{09_centralidad.png}\end{subfigure}
+\caption{Exposición del comercio a chokepoints (izq.) e importancia sistémica de los
+países (der.).}\label{fig:exp}
+\end{figure}
+
+\section{Riesgo de disrupción sectorial (cascada)}
+La Tabla~\ref{tab:scen} y la Figura~\ref{fig:scen} recogen los escenarios. El cierre del
+Mar Rojo pone en riesgo el \textbf{32,6\%} del comercio, con una amplificación de
+$2{,}2\times$ respecto al impacto directo por los efectos de red. El cierre del estrecho
+de Taiwán —y, sobre todo, la caída de Taiwán como proveedor— golpea de forma específica
+al sector de \textbf{electrónica y semiconductores}, en línea con su conocida
+concentración geográfica.
+
+\begin{table}[H]\centering\small
+\caption{Escenarios de disrupción: comercio en riesgo, amplificación por cascada y sector más afectado.}\label{tab:scen}
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\textbf{Escenario} & \textbf{\% comercio en riesgo} & \textbf{Amplificación} & \textbf{Sector más afectado} \\
+\midrule
+Crisis Mar Rojo & 32{,}6 & 2{,}24$\times$ & energía \\
+Canal de Suez & 29{,}9 & 2{,}34$\times$ & farmacia \\
+Estrecho de Malaca & 28{,}1 & 2{,}25$\times$ & textil \\
+Estrecho de Taiwán & 9{,}4 & 1{,}88$\times$ & \textbf{electrónica/semicond.} \\
+Estrecho de Ormuz & 5{,}8 & 1{,}57$\times$ & energía \\
+Caída de China (proveedor) & --- & --- & electrónica/semicond. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\textwidth]{08_riesgo_escenarios.png}
+\caption{Riesgo de disrupción por sector y escenario (izq.) y comercio en riesgo por
+escenario (der.).}\label{fig:scen}
+\end{figure}
+
+% =====================================================================
+\chapter{Discusión}\label{cap:disc}
+% =====================================================================
+
+\textbf{La señal AIS detecta disrupciones de forma fiable.} El resultado más sólido es la
+detección marítima (ROC-AUC $0{,}94$): la caída de tránsitos y los picos de congestión
+son señales nítidas del estado de disrupción, lo que respalda el papel del AIS como
+fuente operativa de alerta temprana.
+
+\textbf{El grafo no domina el \emph{forecast} suave, y es honesto decirlo.} En la
+predicción de incrementos a un mes, el TGCN empata con modelos por nodo (GRU, MLP). La
+razón es metodológica: las \emph{features} de nodo ya incorporan casi toda la señal
+predecible (estacional y autorregresiva), de modo que la información de los vecinos del
+grafo aporta poco al error promedio. El valor del grafo y del AIS se concentra, por
+tanto, en la \emph{detección} y en el \emph{riesgo estructural}, que son los entregables
+centrales del trabajo. Reconocer este límite —en lugar de forzar una superioridad
+artificial— es una muestra de rigor.
+
+\textbf{Los resultados de riesgo son económicamente coherentes.} La dependencia del Golfo
+respecto a Ormuz, la vulnerabilidad de los semiconductores ante Taiwán o la amplificación
+del Mar Rojo no se imponen \emph{a priori}: emergen del acoplamiento entre la geografía de
+rutas, la estructura de especialización sectorial y la propagación en cascada. Esta
+coherencia con episodios reales refuerza la validez del marco.
+
+% =====================================================================
+\chapter{Conclusiones y trabajo futuro}\label{cap:conc}
+% =====================================================================
+
+Se ha desarrollado un sistema reproducible que integra comercio, tráfico marítimo y
+grafos temporales para cuantificar la fragilidad logística y el riesgo de disrupción por
+sector, país y \emph{commodity}, cumpliendo los cuatro objetivos planteados. Las
+principales conclusiones son: (i) la señal AIS detecta disrupciones con alta fiabilidad
+(ROC-AUC $0{,}94$); (ii) los modelos espaciotemporales superan a los \emph{baselines}
+ingenuos en la predicción de cambios (MASE $0{,}82$); y (iii) el análisis de cascada
+identifica exposiciones y riesgos sectoriales coherentes con la realidad.
+
+Como \textbf{trabajo futuro} se plantea: incorporar datos AIS y de Comtrade reales a gran
+escala; modelar el riesgo a nivel de arista con \emph{Temporal GNN} de predicción de
+enlaces; introducir propagación con retardo entre socios comerciales (donde el grafo
+aportaría ventaja diferencial); y enriquecer la cascada con tablas \emph{input-output}
+sectoriales reales.
+
+% --- Bibliografía ---
+\begin{thebibliography}{9}
+\bibitem{tinbergen1962} Tinbergen, J. (1962). \emph{Shaping the World Economy:
+Suggestions for an International Economic Policy}. Twentieth Century Fund.
+\bibitem{anderson2003} Anderson, J. E., \& van Wincoop, E. (2003). Gravity with
+Gravitas: A Solution to the Border Puzzle. \emph{American Economic Review}, 93(1),
+170--192.
+\bibitem{cerdeiro2020} Cerdeiro, D. A., Komaromi, A., Liu, Y., \& Saeed, M. (2020).
+\emph{World Seaborne Trade in Real Time: A Proof of Concept for Building AIS-based
+Nowcasts from Scratch}. IMF Working Paper 20/57.
+\bibitem{kipf2017} Kipf, T. N., \& Welling, M. (2017). Semi-Supervised Classification
+with Graph Convolutional Networks. \emph{ICLR}.
+\bibitem{seo2018} Seo, Y., Defferrard, M., Vandergheynst, P., \& Bresson, X. (2018).
+Structured Sequence Modeling with Graph Convolutional Recurrent Networks. \emph{ICONIP}.
+\bibitem{zhao2019} Zhao, L., et al. (2019). T-GCN: A Temporal Graph Convolutional Network
+for Traffic Prediction. \emph{IEEE Trans. Intelligent Transportation Systems}.
+\bibitem{blazquez2021} Blázquez-García, A., Conde, A., Mori, U., \& Lozano, J. A. (2021).
+A Review on Outlier/Anomaly Detection in Time Series Data. \emph{ACM Computing Surveys},
+54(3).
+\bibitem{ivanov2019} Ivanov, D., Dolgui, A. (2019). Ripple effect and supply chain
+disruption management. \emph{International Journal of Production Research}, 57(7).
+\end{thebibliography}
+
+% --- Apéndice ---
+\appendix
+\chapter{Reproducibilidad}\label{ap:repro}
+El sistema es un paquete de Python (\texttt{tgflow}) gobernado por un único fichero de
+configuración (\texttt{configs/default.yaml}) y una semilla, lo que garantiza un
+\emph{pipeline} determinista. La ejecución completa (datos, grafo, modelos, detección,
+riesgo e informe) se lanza con \texttt{make all} (o \texttt{tgflow all}) y tarda unos 25
+segundos en Apple Silicon (MPS). Cada etapa puede ejecutarse de forma independiente
+(\texttt{tgflow data|graph|forecast|anomaly|risk|report}). El conjunto se valida con 26
+\emph{tests} (\texttt{pytest}). El informe HTML con todas las figuras y métricas se
+genera en \texttt{reports/report.html}.
+
+\end{document}

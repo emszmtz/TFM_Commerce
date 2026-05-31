@@ -1,0 +1,86 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<title>TFM - Riesgo de disrupcion en cadenas de suministro</title>
+<style>
+body{font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+ max-width:1100px;margin:0 auto;padding:24px;color:#1d2733;line-height:1.5}
+h1{color:#2e4057;border-bottom:3px solid #d1495b;padding-bottom:8px}
+h2{color:#2e4057;margin-top:34px;border-left:5px solid #00798c;padding-left:10px}
+h3{color:#00798c}
+table{border-collapse:collapse;margin:14px 0;font-size:14px;width:100%}
+th,td{border:1px solid #d6dde3;padding:6px 10px;text-align:right}
+th{background:#2e4057;color:#fff;text-align:center}
+td:first-child,th:first-child{text-align:left}
+tr:nth-child(even){background:#f4f7f9}
+.best{background:#d1f7e0;font-weight:600}
+img{max-width:100%;border:1px solid #e3e8ec;border-radius:6px;margin:10px 0}
+.kpi{display:inline-block;background:#2e4057;color:#fff;border-radius:8px;
+ padding:12px 18px;margin:6px;min-width:150px}
+.kpi b{display:block;font-size:24px;color:#edae49}
+.note{background:#fff8e6;border-left:4px solid #edae49;padding:10px 14px;font-size:14px}
+.muted{color:#67757f;font-size:13px}
+</style></head><body>
+<h1>Modelos de grafos temporales para el riesgo de disrupcion en cadenas de suministro globales</h1>
+<p class="muted">Informe generado automaticamente por el pipeline <code>tgflow</code>.
+Datos: comercio (modelo gravitatorio calibrado con PIB real del Banco Mundial) +
+simulador AIS maritimo con shocks reales etiquetados. Fuente del panel: gravity+maritime_coupling.</p>
+
+<div>
+<div class="kpi">Comercio mundial<b>23.0 T$/a</b></div>
+<div class="kpi">Paises x sectores<b>37 x 10</b></div>
+<div class="kpi">Deteccion maritima (ROC-AUC)<b>0.94</b></div>
+<div class="kpi">Eventos detectados<b>6/7</b></div>
+<div class="kpi">Mejor MASE (forecast)<b>0.82</b></div>
+</div>
+
+<h2>1. Sistema maritimo: chokepoints y rutas</h2>
+<p>El oceano se modela como un grafo de cuencas y chokepoints; la ruta dominante entre
+paises es el camino de minima distancia. Bajo un cierre severo el trafico se reenruta
+(p.ej. Asia-Europa por el Cabo de Buena Esperanza al cerrarse el Mar Rojo).</p>
+<img src="figures/01_mapa_chokepoints.png">
+
+<h2>2. Datos de comercio</h2>
+<img src="figures/02_comercio_mundial.png">
+
+<h2>3. Simulador AIS y eventos de disrupcion</h2>
+<p>Transitos semanales por chokepoint; sombreado = ventanas de shock reales
+(Ever Given, sequia de Panama, crisis del Mar Rojo, etc.), que constituyen el
+ground-truth de la deteccion de anomalias.</p>
+<img src="figures/03_series_maritimas.png">
+
+<h2>4. Prediccion de flujos (Temporal GNN vs baselines)</h2>
+<p>Tarea: predecir el <i>incremento</i> mensual de exportaciones por pais y sector
+(predecir el nivel es trivial por la alta persistencia del comercio en log).
+Los modelos profundos baten a los baselines naive; entre ellos el rendimiento es
+similar, indicando que la estructura predecible es esencialmente estacional/autorregresiva.</p>
+<table><thead><tr><th>modelo</th><th>MAE_log</th><th>MASE</th><th>R2</th><th>sMAPE %</th></tr></thead><tbody><tr><td>tgcn</td><td class='best'>0.0501</td><td>0.8187</td><td>0.9976</td><td>5.0078</td></tr><tr><td>mlp</td><td>0.0507</td><td>0.8284</td><td>0.9976</td><td>5.0675</td></tr><tr><td>gru</td><td>0.0509</td><td>0.8310</td><td>0.9976</td><td>5.0829</td></tr><tr><td>static_gcn</td><td>0.0509</td><td>0.8318</td><td>0.9976</td><td>5.0879</td></tr><tr><td>persistence</td><td>0.0612</td><td>1.0000</td><td>0.9968</td><td>6.1160</td></tr><tr><td>seasonal_naive</td><td>0.1123</td><td>1.8329</td><td>0.9886</td><td>11.1696</td></tr><tr><td>historical_mean</td><td>0.3178</td><td>5.1887</td><td>0.9370</td><td>31.3168</td></tr></tbody></table>
+<div class="note">Ablacion de la señal AIS (nowcasting): MAE con AIS = 0.0501 | sin AIS = 0.0501 (efecto -0.1%).
+El AIS aporta sobre todo en la <b>deteccion</b> y en los <i>onsets</i> de disrupcion,
+no tanto en el MAE agregado del forecast a 1 mes.</div>
+<img src="figures/05_comparativa_modelos.png"><img src="figures/04_curvas_entrenamiento.png">
+
+<h2>5. Deteccion de anomalias / disrupciones</h2>
+<h3>5.1 Chokepoints maritimos (señal AIS, ground-truth de shocks)</h3>
+<table><thead><tr><th>detector</th><th>PR-AUC</th><th>ROC-AUC</th><th>F1</th><th>P@k</th></tr></thead><tbody><tr><td>z robusto global (propuesto)</td><td>0.3306</td><td class='best'>0.9398</td><td>0.5176</td><td>0.3273</td></tr><tr><td>z robusto causal (online)</td><td>0.1491</td><td>0.7158</td><td>0.3288</td><td>0.2182</td></tr><tr><td>baseline utilizacion</td><td>0.3091</td><td>0.7560</td><td>0.4877</td><td>0.4545</td></tr></tbody></table>
+<p class="muted">Recall a nivel de evento: 6/7 eventos detectados.
+Deteccion de anomalias de flujo de arista (propagacion al comercio):
+PR-AUC=0.342, ROC-AUC=0.636.</p>
+<img src="figures/06_deteccion_maritima.png">
+
+<h2>6. Fragilidad logistica y exposicion a chokepoints</h2>
+<p>Paises mas dependientes de un unico chokepoint (HHI):
+<b>CHL</b> 0.62, <b>RUS</b> 0.39, <b>ZAF</b> 0.34, <b>NGA</b> 0.28, <b>BRA</b> 0.28, <b>ARG</b> 0.28.</p>
+<p>Paises mas fragiles por concentracion de proveedores:
+<b>KOR</b> 0.53, <b>TWN</b> 0.52, <b>CAN</b> 0.48, <b>JPN</b> 0.43, <b>MEX</b> 0.35, <b>VNM</b> 0.29.</p>
+<img src="figures/07_exposicion_chokepoints.png">
+<img src="figures/09_centralidad.png">
+
+<h2>7. Riesgo de disrupcion sectorial (escenarios + cascada)</h2>
+<p>Cada escenario cierra un chokepoint (o un proveedor clave) y propaga la escasez
+por el grafo de comercio. La <b>amplificacion</b> mide cuanto crece la disrupcion por
+los efectos de red (cascada) frente al impacto directo.</p>
+<table><thead><tr><th>escenario</th><th>% comercio en riesgo</th><th>amplificacion</th><th>sector mas afectado</th></tr></thead><tbody><tr><td>Suez Canal</td><td>29.9100</td><td>2.3400</td><td>pharma (0.33)</td></tr><tr><td>Panama Canal</td><td>1.7400</td><td>1.4600</td><td>agri_food (0.02)</td></tr><tr><td>Strait of Malacca</td><td>28.0500</td><td>2.2500</td><td>textiles_apparel (0.32)</td></tr><tr><td>Strait of Hormuz</td><td>5.8400</td><td>1.5700</td><td>energy_fuels (0.09)</td></tr><tr><td>Crisis Mar Rojo</td><td>32.6100</td><td>2.2400</td><td>energy_fuels (0.36)</td></tr><tr><td>Taiwan Strait</td><td>9.4000</td><td>1.8800</td><td>electronics_semicon (0.10)</td></tr><tr><td>Caida proveedor CHN</td><td>-</td><td>-</td><td>electronics_semicon (0.88)</td></tr><tr><td>Caida proveedor TWN</td><td>-</td><td>-</td><td>electronics_semicon (0.31)</td></tr></tbody></table>
+<img src="figures/08_riesgo_escenarios.png">
+
+<hr><p class="muted">Pipeline reproducible: <code>make all</code>. Semilla 42.
+Dispositivo mps.</p>
+</body></html>
